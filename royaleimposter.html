@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Clash Royale Impostor</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      text-align: center;
+      margin-top: 30px;
+      background: #f2f5fa;
+    }
+
+    h1 {
+      color: #1e3a8a;
+    }
+
+    .card {
+      width: 300px;
+      height: 220px;
+      margin: 25px auto;
+      border-radius: 16px;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      font-size: 22px;
+      padding: 14px;
+      cursor: pointer;
+      user-select: none;
+      box-sizing: border-box;
+      background: white;
+      transition: transform 0.2s;
+    }
+
+    .card:hover {
+      transform: scale(1.02);
+    }
+
+    .innocent {
+      border: 3px solid #2563eb;
+      color: #1e3a8a;
+      background: #dbeafe;
+    }
+
+    .impostor {
+      border: 3px solid #dc2626;
+      color: #7f1d1d;
+      background: #fee2e2;
+    }
+
+    .card img {
+      width: 110px;
+      margin-top: 10px;
+    }
+
+    input, button {
+      padding: 10px;
+      font-size: 16px;
+      margin: 6px;
+      border-radius: 8px;
+      border: none;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    #nextBtn {
+      background: #2563eb;
+      color: white;
+    }
+
+    #voteBtn {
+      background: #16a34a;
+      color: white;
+    }
+
+    #restartBtn {
+      background: #6b7280;
+      color: white;
+    }
+
+    #voteButtons button {
+      background: #f97316;
+      color: white;
+      margin: 8px;
+      min-width: 130px;
+    }
+
+    #remainingPlayers, #timerDiv {
+      margin-top: 12px;
+      font-size: 16px;
+      color: #374151;
+      background: #e5e7eb;
+      padding: 8px;
+      border-radius: 8px;
+      display: inline-block;
+    }
+
+    #timerDiv {
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Clash Royale Impostor</h1>
+<div id="remainingPlayers"></div>
+<div id="timerDiv" style="display:none;">Time left: 0s</div>
+
+<div id="setupDiv">
+  <input id="numPlayers" type="number" placeholder="#" min="3" max="15">
+  <button onclick="enterNames()">Next</button>
+</div>
+
+<div id="nameDiv" style="display:none;">
+  <h3>Enter player names</h3>
+  <div id="nameInputs"></div>
+  <button onclick="setupGame()">Start Game</button>
+</div>
+
+<h2 id="playerText"></h2>
+
+<div id="card" class="card" onclick="revealCard()" style="display:none;">
+  TAP TO REVEAL
+</div>
+
+<button id="nextBtn" onclick="nextPlayer()" style="display:none;">Next</button>
+<button id="voteBtn" onclick="goToVoting()" style="display:none;">Vote</button>
+<button id="restartBtn" onclick="restartGame()" style="display:none;">Restart</button>
+
+<div id="voteDiv" style="display:none;">
+  <div id="voteButtons"></div>
+</div>
+
+<script>
+// ---------------- DATA ----------------
+const cards = [
+  "Hog Rider","Mega Knight","X-Bow","P.E.K.K.A","Balloon","Miner",
+  "Archer","Valkyrie","Wizard","Golem","Baby Dragon","Inferno Tower",
+  "Sparky","Fire Spirit","Electro Wizard","Royal Giant","Goblin Gang",
+  "Ice Spirit","Cannon","Night Witch"
+];
+
+const hints = {
+  "Hog Rider": "Extremely fast",
+  "Mega Knight": "Splash melee",
+  "X-Bow": "Long range",
+  "P.E.K.K.A": "High damage",
+  "Balloon": "Flying troop",
+  "Miner": "Low damage",
+  "Archer": "Ranged troop",
+  "Valkyrie": "Splash melee",
+  "Wizard": "Ranged troop",
+  "Golem": "Heavy Tank",
+  "Baby Dragon": "Flying troop",
+  "Inferno Tower": "Defensive Building",
+  "Sparky": "High damage",
+  "Fire Spirit": "Cheap cycle",
+  "Electro Wizard": "Stuns on attack",
+  "Royal Giant": "Targets buildings",
+  "Goblin Gang": "Multiple units",
+  "Ice Spirit": "Stuns on attack",
+  "Cannon": "Defensive building",
+  "Night Witch": "Melee troop"
+};
+
+// ---------------- STATE ----------------
+let n, k;
+let assignments = [];
+let currentPlayer = 0;
+let revealed = false;
+let chosenCard = "";
+
+let alivePlayers = [];
+let aliveImpostors = [];
+let playerNames = [];
+
+let votingCandidates = [];
+let voterIndex = 0;
+let votes = [];
+
+let discussionTimer = null;
+let timeLeft = 0;
+
+// ---------------- HELPERS ----------------
+function shuffleArray(array) {
+  for (let i = array.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [array[i], array[j]] = [array[j], array[i]];
+  }
+}
+
+function updateRemainingPlayers() {
+  document.getElementById("remainingPlayers").innerHTML =
+    "Remaining players: " + alivePlayers.map(p => playerNames[p]).join(", ") +
+    "<br>Remaining impostors: " + aliveImpostors.length;
+}
+
+// ---------------- PLAYER NAMES ----------------
+function enterNames() {
+  n = parseInt(document.getElementById("numPlayers").value);
+  if (!n || n < 3 || n > 15) return alert("Number of players must be between 3 and 15");
+
+  document.getElementById("setupDiv").style.display = "none";
+  document.getElementById("restartBtn").style.display = "inline-block";
+
+  const container = document.getElementById("nameInputs");
+  container.innerHTML = "";
+  for (let i = 0; i < n; i++) {
+    const input = document.createElement("input");
+    input.placeholder = `Player ${i+1} Name`;
+    input.id = `playerName${i}`;
+    container.appendChild(input);
+    container.appendChild(document.createElement("br"));
+  }
+  document.getElementById("nameDiv").style.display = "block";
+}
+
+// ---------------- SETUP ----------------
+function setupGame() {
+  playerNames = [];
+  for (let i = 0; i < n; i++) {
+    const name = document.getElementById(`playerName${i}`).value.trim();
+    if (!name) return alert("All players must have a name");
+    playerNames.push(name);
+  }
+
+  // Number of impostors based on player count
+  if (n >= 3 && n <= 5) k = 1;
+  else if (n >= 6 && n <= 9) k = 2;
+  else if (n >= 10 && n <= 12) k = 3;
+  else if (n >= 13 && n <= 15) k = 4;
+
+  chosenCard = cards[Math.floor(Math.random() * cards.length)];
+
+  const roles = Array(n).fill("innocent");
+  for (let i = 0; i < k; i++) roles[i] = "impostor";
+  shuffleArray(roles);
+
+  assignments = roles.map(r =>
+    r === "innocent"
+      ? { role: r, card: chosenCard }
+      : { role: r, hint: hints[chosenCard] }
+  );
+
+  alivePlayers = [...Array(n).keys()];
+  aliveImpostors = roles.map((r,i)=>r==="impostor"?i:null).filter(x=>x!==null);
+
+  document.getElementById("nameDiv").style.display = "none";
+  document.getElementById("card").style.display = "flex";
+
+  updateRemainingPlayers();
+  startRevealPhase();
+}
+
+// ---------------- REVEAL PHASE ----------------
+function startRevealPhase() {
+  currentPlayer = 0;
+  nextAliveReveal();
+}
+
+function nextAliveReveal() {
+  revealed = false;
+  document.getElementById("nextBtn").style.display = "none";
+  document.getElementById("voteBtn").style.display = "none";
+
+  while (currentPlayer < n && !alivePlayers.includes(currentPlayer)) currentPlayer++;
+
+  if (currentPlayer >= n) {
+    document.getElementById("card").innerHTML = "";
+    document.getElementById("card").className = "card";
+    document.getElementById("playerText").innerText = "Discuss";
+    startDiscussionTimer();
+    document.getElementById("voteBtn").style.display = "inline-block";
+    document.getElementById("card").onclick = null;
+    return;
+  }
+
+  document.getElementById("card").className = "card";
+  document.getElementById("card").innerHTML = "TAP TO REVEAL";
+  document.getElementById("playerText").innerText =
+    `${playerNames[currentPlayer]}, view your card`;
+  document.getElementById("card").onclick = revealCard;
+}
+
+function revealCard() {
+  if (revealed) return;
+  const data = assignments[currentPlayer];
+  const card = document.getElementById("card");
+
+  if (data.role === "innocent") {
+    card.className = "card innocent";
+    card.innerHTML = `
+      <div><b>${data.card}</b></div>
+      <img src="https://royaleapi.github.io/cr-api-assets/cards/${data.card.replace(/[\s.]/g,'').toLowerCase()}.png">
+    `;
+  } else {
+    card.className = "card impostor";
+    card.innerHTML = `
+      <div><b>IMPOSTOR</b></div>
+      <div style="font-size:16px;">${data.hint}</div>
+    `;
+  }
+
+  revealed = true;
+  document.getElementById("nextBtn").style.display = "inline-block";
+}
+
+function nextPlayer() {
+  currentPlayer++;
+  nextAliveReveal();
+}
+
+// ---------------- DISCUSSION TIMER ----------------
+function startDiscussionTimer() {
+  timeLeft = alivePlayers.length * 10; // 10s per alive player
+  document.getElementById("timerDiv").style.display = "block";
+  document.getElementById("timerDiv").innerText = `Time left: ${timeLeft}s`;
+
+  if (discussionTimer) clearInterval(discussionTimer);
+
+  discussionTimer = setInterval(() => {
+    timeLeft--;
+    document.getElementById("timerDiv").innerText = `Time left: ${timeLeft}s`;
+    if (timeLeft <= 0) {
+      clearInterval(discussionTimer);
+      goToVoting();
+    }
+  }, 1000);
+}
+
+function goToVoting() {
+  if (discussionTimer) clearInterval(discussionTimer);
+  document.getElementById("timerDiv").style.display = "none";
+  startVoting();
+}
+
+// ---------------- VOTING ----------------
+function startVoting() {
+  votingCandidates = [...alivePlayers];
+  voterIndex = 0;
+  votes = [];
+
+  document.getElementById("voteBtn").style.display = "none";
+  document.getElementById("voteDiv").style.display = "block";
+  document.getElementById("card").innerHTML = "";
+  document.getElementById("card").className = "card";
+  updateVoteUI();
+}
+
+function updateVoteUI() {
+  const voter = alivePlayers[voterIndex];
+  document.getElementById("playerText").innerText =
+    `${playerNames[voter]}, vote`;
+
+  const container = document.getElementById("voteButtons");
+  container.innerHTML = "";
+
+  votingCandidates.forEach(p => {
+    if (p === voter) return; // prevent self-vote
+    const btn = document.createElement("button");
+    btn.innerText = playerNames[p];
+    btn.onclick = () => submitVote(p);
+    container.appendChild(btn);
+  });
+}
+
+function submitVote(p) {
+  votes.push(p);
+  voterIndex++;
+  voterIndex >= alivePlayers.length ? tallyVotes() : updateVoteUI();
+}
+
+function tallyVotes() {
+  const count = {};
+  votes.forEach(v => count[v] = (count[v] || 0) + 1);
+  const max = Math.max(...Object.values(count));
+  const tied = Object.keys(count).filter(p => count[p] === max).map(Number);
+
+  tied.length === 1
+    ? eliminatePlayer(tied[0])
+    : (votingCandidates = tied, voterIndex = 0, votes = [], updateVoteUI());
+}
+
+// ---------------- ELIMINATION ----------------
+function eliminatePlayer(p) {
+  alivePlayers = alivePlayers.filter(x => x !== p);
+  aliveImpostors = aliveImpostors.filter(x => x !== p);
+  updateRemainingPlayers();
+
+  document.getElementById("voteDiv").style.display = "none";
+
+  const role = assignments[p].role;
+  const card = document.getElementById("card");
+
+  card.className = role === "innocent"
+    ? "card innocent"
+    : "card impostor";
+
+  card.innerHTML =
+    `${playerNames[p]} was voted out<br><b>${role.toUpperCase()}</b>`;
+
+  document.getElementById("nextBtn").style.display = "inline-block";
+  document.getElementById("playerText").innerText = "";
+
+  document.getElementById("nextBtn").onclick = () => {
+    document.getElementById("nextBtn").style.display = "none";
+    goToDiscuss();
+  };
+}
+
+// ---------------- WIN / DISCUSS ----------------
+function goToDiscuss() {
+  const innocents = alivePlayers.length - aliveImpostors.length;
+  const card = document.getElementById("card");
+
+  if (aliveImpostors.length === 0) {
+    document.getElementById("playerText").innerText = "Innocents win!";
+    card.className = "card innocent";
+    card.innerHTML = "REVEAL CARD";
+    card.onclick = () => {
+      card.innerHTML = `
+        <div><b>${chosenCard}</b></div>
+        <img src="https://royaleapi.github.io/cr-api-assets/cards/${chosenCard.replace(/[\s.]/g,'').toLowerCase()}.png">
+      `;
+      card.onclick = null;
+    };
+    document.getElementById("voteBtn").style.display = "none";
+    updateRemainingPlayers();
+
+  } else if (aliveImpostors.length >= innocents) {
+    document.getElementById("playerText").innerText = "Impostors win!";
+    card.className = "card impostor";
+    card.innerHTML = "REVEAL CARD";
+    card.onclick = () => {
+      card.innerHTML = `
+        <div><b>${chosenCard}</b></div>
+        <img src="https://royaleapi.github.io/cr-api-assets/cards/${chosenCard.replace(/[\s.]/g,'').toLowerCase()}.png">
+      `;
+      card.onclick = null;
+    };
+    document.getElementById("voteBtn").style.display = "none";
+    updateRemainingPlayers();
+
+  } else {
+    document.getElementById("playerText").innerText = "Discuss";
+    card.innerHTML = "";
+    card.className = "card";
+    document.getElementById("voteBtn").style.display = "inline-block";
+    startDiscussionTimer();
+  }
+}
+
+// ---------------- RESTART ----------------
+function restartGame() {
+  location.reload();
+}
+</script>
+
+</body>
+</html>
